@@ -1,0 +1,7 @@
+opencv-python
+numpy
+flask
+picamera2
+# SunFounder libraries (install from source per picar-x docs):
+#   robot-hat
+#   picar-x

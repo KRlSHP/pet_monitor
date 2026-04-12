@@ -1,4 +1,13 @@
-from dataclasses import dataclass, field
+"""Central configuration with JSON override support.
+
+All placeholder values marked with "# PLACEHOLDER" need real-world calibration.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 
 @dataclass
@@ -10,25 +19,34 @@ class CameraConfig:
 
 @dataclass
 class DriveConfig:
-    max_speed: int = 40          # 0-100, PiCar-X motor units
-    turn_gain: float = 0.4       # pixel-offset -> steering angle
-    steering_limit: int = 30     # degrees
-    lost_target_timeout: float = 2.0  # seconds before giving up
+    max_speed: int = 40              # PLACEHOLDER — 0-100, tune on your surface
+    min_speed: int = 15              # below this the motors stall
+    turn_gain: float = 0.4           # PLACEHOLDER — pixel-offset → steering multiplier
+    steering_limit: int = 30         # max servo deflection degrees
+    lost_target_timeout: float = 2.0 # seconds before entering search mode
+    ramp_step: int = 5               # speed increment per tick for smooth accel
 
 
 @dataclass
 class ObstacleConfig:
-    stop_distance_cm: float = 20.0
-    slow_distance_cm: float = 40.0
-    scan_interval: float = 0.1
+    stop_distance_cm: float = 20.0   # PLACEHOLDER — calibrate with ruler
+    slow_distance_cm: float = 40.0   # PLACEHOLDER
+    reverse_speed: int = 25
+    reverse_duration: float = 0.4
+    turn_speed: int = 20
+    turn_duration: float = 0.5
+    scan_interval: float = 0.05
+    cliff_threshold: int = 50       # PLACEHOLDER — grayscale value below which = cliff
 
 
 @dataclass
 class ToyConfig:
-    servo_channel: int = 2       # which PiCar-X servo drives the toy
-    sweep_min: int = -30
-    sweep_max: int = 30
+    servo_channel: int = 0           # PLACEHOLDER — pick a free Robot HAT PWM (P3-P11)
+    sweep_min: int = -30             # PLACEHOLDER — depends on physical mount
+    sweep_max: int = 30              # PLACEHOLDER
     sweep_period: float = 1.5
+    jitter_amplitude: int = 10       # random variation added each cycle
+    only_when_tracking: bool = True  # stop toy when no pet detected
 
 
 @dataclass
@@ -40,11 +58,18 @@ class StreamConfig:
 
 @dataclass
 class TrackerConfig:
-    # Default: HSV color tracking. Swap to a DNN model later if needed.
-    mode: str = "color"
-    hsv_lower: tuple = (0, 0, 0)
-    hsv_upper: tuple = (180, 255, 60)
+    mode: str = "color"  # "color" or "dnn"
+
+    # --- color mode ---
+    # PLACEHOLDER — run scripts/tune_hsv.py to find values for your pet's collar
+    hsv_lower: tuple = (0, 100, 100)
+    hsv_upper: tuple = (15, 255, 255)
     min_area: int = 1500
+
+    # --- dnn mode ---
+    model_path: str = "models/yolov8n.onnx"  # PLACEHOLDER — supply your own model
+    confidence: float = 0.5
+    target_class: str = "cat"
 
 
 @dataclass
@@ -55,3 +80,28 @@ class Config:
     toy: ToyConfig = field(default_factory=ToyConfig)
     stream: StreamConfig = field(default_factory=StreamConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
+
+    @classmethod
+    def load(cls, path: str | Path = "config.json") -> Config:
+        """Load config, merging any JSON overrides on top of defaults."""
+        cfg = cls()
+        p = Path(path)
+        if p.exists():
+            overrides = json.loads(p.read_text())
+            _merge(cfg, overrides)
+        return cfg
+
+    def save(self, path: str | Path = "config.json") -> None:
+        Path(path).write_text(json.dumps(asdict(self), indent=2))
+
+
+def _merge(cfg, overrides: dict):
+    """Recursively apply dict overrides onto a nested dataclass."""
+    for key, value in overrides.items():
+        sub = getattr(cfg, key, None)
+        if sub is None:
+            continue
+        if isinstance(value, dict):
+            _merge(sub, value)
+        else:
+            setattr(cfg, key, value)

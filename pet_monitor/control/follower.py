@@ -1,34 +1,113 @@
+"""Translates pet detections into drive + camera-pan commands.
+
+Uses a PD controller on the horizontal pixel offset to smooth steering,
+and a search behavior (slow camera pan) when the target is lost.
+"""
+
+from __future__ import annotations
+
 import time
 
 from ..config import DriveConfig
 from ..hardware.robot import Robot
 from ..vision.tracker import Detection
+from ..utils.logger import get_logger
 
 
 class Follower:
-    """Translates pet detections into drive commands."""
-
     def __init__(self, robot: Robot, config: DriveConfig):
         self.robot = robot
         self.config = config
+        self.log = get_logger("follower")
+
         self._last_seen = 0.0
+        self._prev_error = 0.0
+        self._current_speed = 0
+        self._search_angle = 0.0
+        self._search_dir = 1
+        self._state = "idle"  # idle | following | searching
 
-    def follow(self, detection: Detection, frame_shape):
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def follow(self, detection: Detection, frame_shape: tuple):
+        """Steer toward the detected pet."""
         h, w = frame_shape[:2]
-        offset_px = detection.cx - (w // 2)
-        offset_norm = offset_px / (w / 2)
-        steering = max(
-            -self.config.steering_limit,
-            min(self.config.steering_limit, offset_norm * self.config.steering_limit * self.config.turn_gain * 2),
-        )
 
-        # Move slower when the pet is already large in the frame (close up).
+        # --- PD steering on horizontal offset ---
+        error = (detection.cx - w // 2) / (w / 2)  # normalised -1..+1
+        derivative = error - self._prev_error
+        self._prev_error = error
+
+        kp = self.config.turn_gain
+        kd = kp * 0.3  # PLACEHOLDER — tune derivative gain
+        steering_raw = (kp * error + kd * derivative) * self.config.steering_limit
+        steering = max(-self.config.steering_limit,
+                       min(self.config.steering_limit, steering_raw))
+
+        # --- Speed based on target proximity ---
         target_fraction = detection.area / float(w * h)
-        speed = self.config.max_speed if target_fraction < 0.25 else 0
+        if target_fraction > 0.35:
+            # Pet fills >35% of frame → too close, stop
+            target_speed = 0
+        elif target_fraction > 0.15:
+            # Moderate distance → slow approach
+            target_speed = self.config.min_speed
+        else:
+            target_speed = self.config.max_speed
 
-        self.robot.drive(speed, steering)
+        # Ramp speed smoothly
+        self._current_speed = self._ramp(self._current_speed, target_speed)
+
+        self.robot.drive(self._current_speed, steering)
         self._last_seen = time.time()
+        self._state = "following"
+
+        # Reset search angle so we start centered next time
+        self._search_angle = 0.0
+        self.robot.set_cam_pan(0)
 
     def idle(self):
-        if time.time() - self._last_seen > self.config.lost_target_timeout:
-            self.robot.drive(0, 0)
+        """Called each tick when no detection is present."""
+        elapsed = time.time() - self._last_seen if self._last_seen else float("inf")
+
+        if elapsed < self.config.lost_target_timeout:
+            # Brief loss — coast to a stop, don't search yet
+            self._current_speed = self._ramp(self._current_speed, 0)
+            self.robot.drive(self._current_speed, 0)
+            self._state = "idle"
+            return
+
+        # Sustained loss — enter camera-pan search
+        self._current_speed = 0
+        self.robot.drive(0, 0)
+        self._search()
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    # ------------------------------------------------------------------
+    # Internals
+    # ------------------------------------------------------------------
+
+    def _ramp(self, current: int, target: int) -> int:
+        step = self.config.ramp_step
+        if current < target:
+            return min(current + step, target)
+        elif current > target:
+            return max(current - step, target)
+        return current
+
+    def _search(self):
+        """Slowly pan the camera left/right looking for the target."""
+        self._state = "searching"
+        pan_limit = 60  # degrees
+        pan_step = 2    # degrees per tick
+
+        self._search_angle += pan_step * self._search_dir
+        if abs(self._search_angle) >= pan_limit:
+            self._search_dir *= -1
+
+        self.robot.set_cam_pan(self._search_angle)

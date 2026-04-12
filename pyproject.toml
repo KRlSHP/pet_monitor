@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "pet-monitor"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "opencv-python",
+    "numpy",
+    "flask",
+]
+
+[project.optional-dependencies]
+pi = [
+    "picamera2",
+    # robot-hat and picar-x are installed from source
+]
+
+[project.scripts]
+pet-monitor = "pet_monitor.app:main"

@@ -1,0 +1,15 @@
+[Unit]
+Description=Pet Monitor — autonomous pet tracker on PiCar-X
+After=network.target
+
+[Service]
+# PLACEHOLDER — update paths to match your Pi's install location
+WorkingDirectory=/home/pi/pet_monitor
+ExecStart=/home/pi/pet_monitor/.venv/bin/python main.py
+Restart=on-failure
+RestartSec=5
+User=pi
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

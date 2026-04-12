@@ -1,15 +1,11 @@
-from pet_monitor.app import PetMonitor
+#!/usr/bin/env python3
+"""Pet Monitor entry point.
 
+Run directly:       python main.py
+Or after install:   pet-monitor
+"""
 
-def main():
-    monitor = PetMonitor()
-    try:
-        monitor.run()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        monitor.shutdown()
-
+from pet_monitor.app import main
 
 if __name__ == "__main__":
     main()

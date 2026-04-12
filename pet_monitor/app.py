@@ -47,8 +47,10 @@ class PetMonitor:
 
         tick = 0
         fps_start = time.time()
+        tick_interval = 1.0 / self.config.camera.fps
 
         while self._running:
+            tick_start = time.time()
             try:
                 frame = self.camera.read()
                 if frame is None:
@@ -62,27 +64,25 @@ class PetMonitor:
                     annotated = self._draw_hud(frame, None)
                     with self._frame_lock:
                         self._latest_frame = annotated
-                    time.sleep(0.03)
-                    continue
-
-                detection = self.tracker.detect(frame)
-
-                # Obstacle avoidance takes priority
-                if self.avoider.obstacle_ahead():
-                    self.avoider.react()
-                    self.toy.set_engaged(False)
-                elif detection is not None:
-                    self.follower.follow(detection, frame.shape)
-                    self.toy.set_engaged(True)
                 else:
-                    self.follower.idle()
-                    self.toy.set_engaged(False)
+                    detection = self.tracker.detect(frame)
 
-                annotated = self.tracker.annotate(frame, detection)
-                annotated = self._draw_hud(annotated, detection)
+                    # Obstacle avoidance takes priority
+                    if self.avoider.obstacle_ahead():
+                        self.avoider.react()
+                        self.toy.set_engaged(False)
+                    elif detection is not None:
+                        self.follower.follow(detection, frame.shape)
+                        self.toy.set_engaged(True)
+                    else:
+                        self.follower.idle()
+                        self.toy.set_engaged(False)
 
-                with self._frame_lock:
-                    self._latest_frame = annotated
+                    annotated = self.tracker.annotate(frame, detection)
+                    annotated = self._draw_hud(annotated, detection)
+
+                    with self._frame_lock:
+                        self._latest_frame = annotated
 
                 # FPS counter
                 tick += 1
@@ -93,7 +93,12 @@ class PetMonitor:
 
             except Exception:
                 self.log.exception("error in main loop — continuing")
-                time.sleep(0.1)
+
+            # Throttle to camera FPS — no point processing faster than capture
+            elapsed = time.time() - tick_start
+            sleep_time = tick_interval - elapsed
+            if sleep_time > 0:
+                time.sleep(sleep_time)
 
     def _draw_hud(self, frame: np.ndarray, detection) -> np.ndarray:
         """Overlay runtime info on the streamed frame."""

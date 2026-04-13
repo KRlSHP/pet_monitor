@@ -90,7 +90,7 @@ class StreamServer:
                 time.sleep(0.03)
                 continue
             ok, buf = cv2.imencode(
-                ".jpg", frame,
+                ".jpg", cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
                 [cv2.IMWRITE_JPEG_QUALITY, self.config.jpeg_quality],
             )
             if not ok:

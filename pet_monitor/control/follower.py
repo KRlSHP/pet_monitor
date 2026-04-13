@@ -74,7 +74,7 @@ class Follower:
         tilt_step = 2.0  # PLACEHOLDER
         self._pan_angle = max(-self.config.pan_limit,
                               min(self.config.pan_limit,
-                                  self._pan_angle + error_x * pan_step))
+                                  self._pan_angle - error_x * pan_step))
         self._tilt_angle = max(-self.config.tilt_limit,
                                min(self.config.tilt_limit,
                                    self._tilt_angle + error_y * tilt_step))

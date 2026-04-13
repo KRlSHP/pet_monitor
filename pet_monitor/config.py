@@ -25,6 +25,8 @@ class DriveConfig:
     steering_limit: int = 30         # max servo deflection degrees
     lost_target_timeout: float = 2.0 # seconds before entering search mode
     ramp_step: int = 5               # speed increment per tick for smooth accel
+    pan_limit: int = 60              # max camera pan degrees left/right
+    tilt_limit: int = 30             # max camera tilt degrees up/down
 
 
 @dataclass

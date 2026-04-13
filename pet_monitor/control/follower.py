@@ -26,6 +26,8 @@ class Follower:
         self._search_angle = 0.0
         self._search_dir = 1
         self._state = "idle"  # idle | following | searching
+        self._pan_angle = 0.0
+        self._tilt_angle = 0.0
 
     # ------------------------------------------------------------------
     # Public API
@@ -64,9 +66,18 @@ class Follower:
         self._last_seen = time.time()
         self._state = "following"
 
-        # Reset search angle so we start centered next time
-        self._search_angle = 0.0
-        self.robot.set_cam_pan(0)
+        # Pan/tilt to keep the detection centred in frame
+        error_x = (detection.cx - w // 2) / (w / 2)   # -1..+1, positive = right
+        error_y = (detection.cy - h // 2) / (h / 2)   # -1..+1, positive = down
+        self._pan_angle = max(-self.config.pan_limit,
+                              min(self.config.pan_limit, error_x * self.config.pan_limit))
+        self._tilt_angle = max(-self.config.tilt_limit,
+                               min(self.config.tilt_limit, -error_y * self.config.tilt_limit))
+        self.robot.set_cam_pan(self._pan_angle)
+        self.robot.set_cam_tilt(self._tilt_angle)
+
+        # Start search from last known position rather than snapping to centre
+        self._search_angle = self._pan_angle
 
     def idle(self):
         """Called each tick when no detection is present."""
@@ -103,11 +114,10 @@ class Follower:
     def _search(self):
         """Slowly pan the camera left/right looking for the target."""
         self._state = "searching"
-        pan_limit = 60  # degrees
         pan_step = 2    # degrees per tick
 
         self._search_angle += pan_step * self._search_dir
-        if abs(self._search_angle) >= pan_limit:
+        if abs(self._search_angle) >= self.config.pan_limit:
             self._search_dir *= -1
 
         self.robot.set_cam_pan(self._search_angle)

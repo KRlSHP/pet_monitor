@@ -27,10 +27,8 @@ class ToyController:
         self._lock = threading.Lock()
 
     def start(self):
-        self._running = True
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
-        self.log.info("toy controller started")
+        self.log.info("toy controller disabled (no servo attached)")
+        return
 
     def set_engaged(self, engaged: bool):
         """Enable or disable toy motion (called from the main loop)."""

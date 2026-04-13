@@ -72,7 +72,7 @@ class Follower:
         self._pan_angle = max(-self.config.pan_limit,
                               min(self.config.pan_limit, -error_x * self.config.pan_limit))
         self._tilt_angle = max(-self.config.tilt_limit,
-                               min(self.config.tilt_limit, -error_y * self.config.tilt_limit))
+                               min(self.config.tilt_limit, error_y * self.config.tilt_limit))
         self.robot.set_cam_pan(self._pan_angle)
         self.robot.set_cam_tilt(self._tilt_angle)
 

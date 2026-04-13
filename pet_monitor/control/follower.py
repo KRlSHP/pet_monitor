@@ -66,13 +66,18 @@ class Follower:
         self._last_seen = time.time()
         self._state = "following"
 
-        # Pan/tilt to keep the detection centred in frame
+        # Pan/tilt to keep the detection centred in frame — incremental so it
+        # doesn't overshoot and oscillate
         error_x = (detection.cx - w // 2) / (w / 2)   # -1..+1, positive = right
         error_y = (detection.cy - h // 2) / (h / 2)   # -1..+1, positive = down
+        pan_step = 3.0   # PLACEHOLDER — max degrees to move per tick
+        tilt_step = 2.0  # PLACEHOLDER
         self._pan_angle = max(-self.config.pan_limit,
-                              min(self.config.pan_limit, -error_x * self.config.pan_limit))
+                              min(self.config.pan_limit,
+                                  self._pan_angle - error_x * pan_step))
         self._tilt_angle = max(-self.config.tilt_limit,
-                               min(self.config.tilt_limit, error_y * self.config.tilt_limit))
+                               min(self.config.tilt_limit,
+                                   self._tilt_angle + error_y * tilt_step))
         self.robot.set_cam_pan(self._pan_angle)
         self.robot.set_cam_tilt(self._tilt_angle)
 

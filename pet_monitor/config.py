@@ -19,7 +19,7 @@ class CameraConfig:
 
 @dataclass
 class DriveConfig:
-    max_speed: int = 40              # PLACEHOLDER — 0-100, tune on your surface
+    max_speed: int = 70              # PLACEHOLDER — 0-100, tune on your surface
     min_speed: int = 15              # below this the motors stall
     turn_gain: float = 2.0           # PLACEHOLDER — pixel-offset → steering multiplier
     steering_limit: int = 45         # max servo deflection degrees
@@ -33,7 +33,7 @@ class DriveConfig:
 
 @dataclass
 class ObstacleConfig:
-    stop_distance_cm: float = 20.0   # PLACEHOLDER — calibrate with ruler
+    stop_distance_cm: float = 10.0   # PLACEHOLDER — calibrate with ruler
     slow_distance_cm: float = 40.0   # PLACEHOLDER
     reverse_speed: int = 25
     reverse_duration: float = 0.7
@@ -83,7 +83,7 @@ class LLMConfig:
     openai_api_key: str = ""                 # fallback if OPENAI_API_KEY env var not set
     tts_model: str = "en_US-amy-low"         # Piper voice model
     proximity_threshold_cm: float = 25.0    # ultrasonic distance that triggers excited sound
-    sustained_reward_s: float = 10.0        # seconds in-frame before treat sound plays
+    sustained_reward_s: float = 3.0        # seconds in-frame before treat sound plays
     squeak_interval_s: float = 180.0        # seconds between random toy-squeak sounds
     sounds_dir: str = "sounds"              # path to WAV clips folder (relative to cwd)
 

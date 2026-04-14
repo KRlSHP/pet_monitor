@@ -59,10 +59,10 @@ class Follower:
         else:
             target_speed = self.config.max_speed
 
-        # Don't move forward until the object is centred — camera pan and
-        # in-place steering will centre it first
+        # Don't move until the object is centred — camera pan centres it first
         if abs(error) > self.config.center_threshold:
             target_speed = 0
+            steering = 0
 
         # Ramp speed smoothly
         self._current_speed = self._ramp(self._current_speed, target_speed)
@@ -78,7 +78,7 @@ class Follower:
         tilt_step = 2.0  # PLACEHOLDER
         self._pan_angle = max(-self.config.pan_limit,
                               min(self.config.pan_limit,
-                                  self._pan_angle - error * pan_step))
+                                  self._pan_angle + error * pan_step))
         #self._tilt_angle = max(-self.config.tilt_limit,
         #                       min(self.config.tilt_limit,
         #                           self._tilt_angle + error_y * tilt_step))

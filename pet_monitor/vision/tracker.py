@@ -14,6 +14,15 @@ from ..utils.logger import get_logger
 log = get_logger("tracker")
 
 
+def _sigmoid(x: float) -> float:
+    return 1.0 / (1.0 + np.exp(-x))
+
+
+def _softmax(x: np.ndarray) -> np.ndarray:
+    e = np.exp(x - np.max(x))
+    return e / e.sum()
+
+
 @dataclass
 class Detection:
     """Bounding box of the tracked pet in pixel coordinates."""
@@ -98,8 +107,11 @@ class Tracker:
         return Detection(x, y, w, h)
 
     # ------------------------------------------------------------------
-    # DNN detection (YOLOv8n ONNX)
+    # DNN detection (TinyYOLOv2 ONNX)
     # ------------------------------------------------------------------
+
+    # Anchor priors from the ONNX Model Zoo TinyYOLOv2 spec (grid units)
+    _ANCHORS = [1.08, 1.19, 3.42, 4.41, 6.63, 11.38, 9.42, 5.11, 16.62, 10.52]
 
     def _load_dnn(self):
         model_path = Path(self.config.model_path)
@@ -112,61 +124,63 @@ class Tracker:
         self._net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
         self._net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
 
-        # COCO class names — cat is index 15
+        # PASCAL VOC class names (20 classes) — cat is index 7
         self._class_names = [
-            "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train",
-            "truck", "boat", "traffic light", "fire hydrant", "stop sign",
-            "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep",
-            "cow", "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella",
-            "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard",
-            "sports ball", "kite", "baseball bat", "baseball glove", "skateboard",
-            "surfboard", "tennis racket", "bottle", "wine glass", "cup", "fork",
-            "knife", "spoon", "bowl", "banana", "apple", "sandwich", "orange",
-            "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair",
-            "couch", "potted plant", "bed", "dining table", "toilet", "tv",
-            "laptop", "mouse", "remote", "keyboard", "cell phone", "microwave",
-            "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase",
-            "scissors", "teddy bear", "hair drier", "toothbrush",
+            "aeroplane", "bicycle", "bird", "boat", "bottle",
+            "bus", "car", "cat", "chair", "cow", "diningtable",
+            "dog", "horse", "motorbike", "person", "pottedplant",
+            "sheep", "sofa", "train", "tvmonitor",
         ]
-        log.info(f"loaded DNN model from {model_path}")
+        log.info(f"loaded TinyYOLOv2 model from {model_path}")
 
     def _detect_dnn(self, frame: np.ndarray) -> Detection | None:
         h, w = frame.shape[:2]
-        input_size = 640
 
         blob = cv2.dnn.blobFromImage(
-            frame, 1 / 255.0, (input_size, input_size),
+            frame, 1 / 255.0, (416, 416),
             swapRB=True, crop=False,
         )
         self._net.setInput(blob)
-        outputs = self._net.forward()
+        output = self._net.forward()  # (1, 125, grid_h, grid_w)
 
-        # YOLOv8 output shape: (1, 84, 8400) → transpose to (8400, 84)
-        preds = outputs[0].T
+        num_anchors = 5
+        num_classes = len(self._class_names)
+        _, _, grid_h, grid_w = output.shape
+
+        # Reshape to (num_anchors, grid_h, grid_w, 5+num_classes)
+        out = output[0].reshape(num_anchors, 5 + num_classes, grid_h, grid_w)
+        out = out.transpose(0, 2, 3, 1)
 
         best_det = None
         best_conf = self.config.confidence
 
-        for pred in preds:
-            cx, cy, bw, bh = pred[:4]
-            class_scores = pred[4:]
-            class_id = int(np.argmax(class_scores))
-            conf = float(class_scores[class_id])
+        for a in range(num_anchors):
+            for gy in range(grid_h):
+                for gx in range(grid_w):
+                    pred = out[a, gy, gx]
 
-            if conf < best_conf:
-                continue
-            if class_id >= len(self._class_names):
-                continue
-            if self._class_names[class_id] != self.config.target_class:
-                continue
+                    objectness = _sigmoid(pred[4])
+                    class_probs = _softmax(pred[5:])
+                    class_id = int(np.argmax(class_probs))
+                    conf = objectness * float(class_probs[class_id])
 
-            # Scale back to original frame
-            x1 = int((cx - bw / 2) * w / input_size)
-            y1 = int((cy - bh / 2) * h / input_size)
-            bw_px = int(bw * w / input_size)
-            bh_px = int(bh * h / input_size)
+                    if conf < best_conf:
+                        continue
+                    if self._class_names[class_id] != self.config.target_class:
+                        continue
 
-            best_det = Detection(x1, y1, bw_px, bh_px)
-            best_conf = conf
+                    # Decode box to frame pixel coordinates
+                    cx = (_sigmoid(pred[0]) + gx) / grid_w
+                    cy = (_sigmoid(pred[1]) + gy) / grid_h
+                    bw = self._ANCHORS[2 * a] * np.exp(pred[2]) / grid_w
+                    bh = self._ANCHORS[2 * a + 1] * np.exp(pred[3]) / grid_h
+
+                    x1 = int((cx - bw / 2) * w)
+                    y1 = int((cy - bh / 2) * h)
+                    bw_px = int(bw * w)
+                    bh_px = int(bh * h)
+
+                    best_det = Detection(x1, y1, bw_px, bh_px)
+                    best_conf = conf
 
         return best_det

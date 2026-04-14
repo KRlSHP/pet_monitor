@@ -61,7 +61,7 @@ class StreamConfig:
 
 @dataclass
 class TrackerConfig:
-    mode: str = "color"  # "color" or "dnn"
+    mode: str = "dnn"  # "color" or "dnn"
 
     # --- color mode ---
     # PLACEHOLDER — run scripts/tune_hsv.py to find values for your pet's collar
@@ -70,7 +70,7 @@ class TrackerConfig:
     min_area: int = 1500
 
     # --- dnn mode ---
-    model_path: str = "models/yolov8n.onnx"  # PLACEHOLDER — supply your own model
+    model_path: str = "models/tinyyolov2-7.onnx"  # PLACEHOLDER — supply your own model
     confidence: float = 0.5
     target_class: str = "cat"
 

@@ -100,9 +100,7 @@ class Follower:
             self._state = "idle"
             return
 
-        # Sustained loss — enter camera-pan search
-        self._current_speed = 0
-        self.robot.drive(0, 0)
+        # Sustained loss — enter camera-pan search with circular drive
         self._search()
 
     @property
@@ -122,7 +120,7 @@ class Follower:
         return current
 
     def _search(self):
-        """Slowly pan the camera left/right looking for the target."""
+        """Pan the camera and drive in a circle to find the target."""
         self._state = "searching"
         pan_step = 2    # degrees per tick
 
@@ -132,3 +130,7 @@ class Follower:
 
         self.robot.set_cam_pan(self._search_angle)
         self._pan_angle = self._search_angle  # stay in sync with physical camera
+
+        # Drive in a circle while the camera pans independently
+        self._current_speed = self._ramp(self._current_speed, self.config.search_speed)
+        self.robot.drive(self._current_speed, self.config.steering_limit)

@@ -74,11 +74,11 @@ class Follower:
         self._pan_angle = max(-self.config.pan_limit,
                               min(self.config.pan_limit,
                                   self._pan_angle - error * pan_step))
-        self._tilt_angle = max(-self.config.tilt_limit,
-                               min(self.config.tilt_limit,
-                                   self._tilt_angle + error_y * tilt_step))
+        #self._tilt_angle = max(-self.config.tilt_limit,
+        #                       min(self.config.tilt_limit,
+        #                           self._tilt_angle + error_y * tilt_step))
         self.robot.set_cam_pan(self._pan_angle)
-        self.robot.set_cam_tilt(self._tilt_angle)
+        #self.robot.set_cam_tilt(self._tilt_angle)
 
         # Keep search angle in sync so resuming search starts from here
         self._search_angle = self._pan_angle
@@ -86,9 +86,10 @@ class Follower:
     def idle(self):
         """Called each tick when no detection is present."""
         elapsed = time.time() - self._last_seen if self._last_seen else float("inf")
-
+        
         if elapsed < self.config.lost_target_timeout:
             # Brief loss — coast to a stop, don't search yet
+            self.robot.set_cam_tilt(0.0) # reset tilt when target lost
             self._current_speed = self._ramp(self._current_speed, 0)
             self.robot.drive(self._current_speed, 0)
             self._state = "idle"

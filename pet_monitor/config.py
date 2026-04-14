@@ -41,6 +41,9 @@ class ObstacleConfig:
     turn_duration: float = 0.5
     scan_interval: float = 0.05
     cliff_threshold: int = 50       # PLACEHOLDER — grayscale value below which = cliff
+    scan_speed: int = 12            # forward speed during left/right scan rotations
+    scan_duration: float = 0.35     # seconds per scan leg (SCAN_R uses 2x to cross centre)
+    arc_timeout: float = 4.0        # give up arc and return to CLEAR after this many seconds
 
 
 @dataclass

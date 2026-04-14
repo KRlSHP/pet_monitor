@@ -71,10 +71,10 @@ class Follower:
         self._last_seen = time.time()
         self._state = "following"
 
-        # Pan/tilt to keep the detection centred in frame — incremental so it
-        # doesn't overshoot and oscillate
+        # Pan to keep the detection centred — larger step when far off-centre
+        # so the camera visibly chases the object before the robot drives
         error_y = (detection.cy - h // 2) / (h / 2)   # -1..+1, positive = down
-        pan_step = 3.0   # PLACEHOLDER — max degrees to move per tick
+        pan_step = 8.0 if abs(error) > self.config.center_threshold else 3.0
         tilt_step = 2.0  # PLACEHOLDER
         self._pan_angle = max(-self.config.pan_limit,
                               min(self.config.pan_limit,

@@ -70,7 +70,7 @@ class TrackerConfig:
     min_area: int = 1500
 
     # --- dnn mode ---
-    model_path: str = "models/tinyyolov2-7.onnx"  # PLACEHOLDER — supply your own model
+    model_path: str = "/pet_monitor/models/tinyyolov2-7.onnx"  # PLACEHOLDER — supply your own model
     confidence: float = 0.5
     target_class: str = "cat"
 

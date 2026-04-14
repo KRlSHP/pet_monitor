@@ -1,10 +1,14 @@
-"""Pet narrator thread — periodically captures a frame, sends it to GPT-4o
-Vision, and speaks the response aloud via TTS.
+"""Pet narrator thread — periodically captures a frame, sends it to a vision
+LLM, and speaks the response aloud via TTS.
+
+Backends (set via config.llm.narrator_backend):
+  "gemini"  — Google Gemini 1.5 Flash (free tier: 15 req/min, 1500/day)
+  "openai"  — GPT-4o Vision (~$0.001 per call)
 
 Only fires when monitor.current_detection is not None (pet is in frame).
 Shares audio_lock with ReactiveAudioThread to prevent ALSA conflicts.
 
-TTS priority: Piper (offline, neural) → robot_hat.TTS (espeak fallback) → print-only.
+TTS priority: Piper (offline, neural) → espeak→aplay pipe → print-only.
 """
 
 from __future__ import annotations
@@ -29,6 +33,10 @@ NARRATOR_PROMPT = (
 )
 
 
+# ------------------------------------------------------------------
+# TTS helpers
+# ------------------------------------------------------------------
+
 def _get_alsa_device() -> str:
     """Read defaults.pcm.card from /etc/asound.conf, return plughw:<card>,0."""
     try:
@@ -52,14 +60,12 @@ def _build_tts(model: str):
         log.info("TTS engine: Piper")
         return tts.say, "piper"
     except Exception as e:
-        log.warning(f"Piper unavailable ({e}); trying robot_hat.TTS")
+        log.warning(f"Piper unavailable ({e}); trying espeak")
 
     # --- Direct espeak → aplay pipe (bypasses PipeWire/PulseAudio routing) ---
     try:
         import subprocess
         subprocess.run(["espeak", "--version"], capture_output=True, check=True)
-        # Discover the default ALSA card from /etc/asound.conf if present,
-        # otherwise fall back to plughw:0,0
         alsa_device = _get_alsa_device()
         log.info(f"TTS engine: espeak→aplay (device={alsa_device})")
         def _espeak(text: str):
@@ -79,39 +85,63 @@ def _build_tts(model: str):
     return lambda text: log.info(f"[NARRATOR] {text}"), "print"
 
 
+# ------------------------------------------------------------------
+# Narrator thread
+# ------------------------------------------------------------------
+
 class PetNarratorThread(threading.Thread):
-    def __init__(self, monitor, config, api_key: str):
+    def __init__(self, monitor, config, api_key: str = "", gemini_api_key: str = ""):
         """
         Parameters
         ----------
         monitor : PetMonitor
             Live instance — used to read current_detection and camera frames.
         config : LLMConfig
-            Tunable parameters (pet_name, narrator_interval, tts_model, …).
+            Tunable parameters (pet_name, narrator_interval, narrator_backend, …).
         api_key : str
-            OpenAI API key (caller resolves env var priority).
+            OpenAI API key (used when narrator_backend="openai").
+        gemini_api_key : str
+            Google Gemini API key (used when narrator_backend="gemini").
         """
         super().__init__(daemon=True, name="PetNarratorThread")
         self._monitor = monitor
         self._cfg = config
-        self._api_key = api_key
         self._stop_event = threading.Event()
 
         self._speak, self._tts_engine = _build_tts(config.tts_model)
-        self._client = None
-        self._init_client()
+
+        self._backend = config.narrator_backend
+        self._openai_client = None
+        self._gemini_model = None
+
+        if self._backend == "gemini":
+            self._init_gemini(gemini_api_key)
+        else:
+            self._init_openai(api_key)
 
     # ------------------------------------------------------------------
-    # Setup
+    # Client initialisation
     # ------------------------------------------------------------------
 
-    def _init_client(self):
-        if not self._api_key:
-            log.warning("no OpenAI API key — narrator will print narration only")
+    def _init_gemini(self, key: str):
+        if not key:
+            log.warning("no Gemini API key — narrator will print only")
+            return
+        try:
+            import google.generativeai as genai
+            genai.configure(api_key=key)
+            self._gemini_model = genai.GenerativeModel("gemini-1.5-flash")
+            log.info("Gemini 1.5 Flash client initialised")
+        except Exception as e:
+            log.warning(f"google-generativeai unavailable: {e}")
+
+    def _init_openai(self, key: str):
+        if not key:
+            log.warning("no OpenAI API key — narrator will print only")
             return
         try:
             from openai import OpenAI
-            self._client = OpenAI(api_key=self._api_key)
+            self._openai_client = OpenAI(api_key=key)
             log.info("OpenAI client initialised")
         except Exception as e:
             log.warning(f"OpenAI SDK unavailable: {e}")
@@ -120,41 +150,49 @@ class PetNarratorThread(threading.Thread):
     # Frame capture
     # ------------------------------------------------------------------
 
-    def _capture_frame_b64(self) -> str | None:
-        """Read the latest camera frame and return a base64-encoded JPEG string."""
+    def _capture_frame(self):
+        """Return (numpy frame, base64 JPEG string) or (None, None)."""
         frame = self._monitor.camera.read()
         if frame is None:
-            return None
+            return None, None
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if not ok:
-            return None
-        return base64.b64encode(buf.tobytes()).decode("utf-8")
+            return None, None
+        return frame, base64.b64encode(buf.tobytes()).decode("utf-8")
 
     # ------------------------------------------------------------------
-    # LLM call
+    # LLM calls
     # ------------------------------------------------------------------
 
-    def _get_narration(self, b64_image: str) -> str | None:
-        if self._client is None:
+    def _narrate_gemini(self, frame) -> str | None:
+        if self._gemini_model is None:
             return None
         try:
-            response = self._client.chat.completions.create(
+            import PIL.Image
+            import numpy as np
+            pil_image = PIL.Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            prompt = f"{NARRATOR_PROMPT}\n\nWhat is {self._cfg.pet_name} doing?"
+            response = self._gemini_model.generate_content([prompt, pil_image])
+            return response.text.strip()
+        except Exception as e:
+            log.warning(f"Gemini call failed: {e}")
+            return None
+
+    def _narrate_openai(self, b64_image: str) -> str | None:
+        if self._openai_client is None:
+            return None
+        try:
+            response = self._openai_client.chat.completions.create(
                 model="gpt-4o",
                 max_tokens=80,
                 messages=[
                     {"role": "system", "content": NARRATOR_PROMPT},
                     {"role": "user", "content": [
-                        {
-                            "type": "text",
-                            "text": f"What is {self._cfg.pet_name} doing?",
-                        },
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": f"data:image/jpeg;base64,{b64_image}",
-                                "detail": "low",  # cheaper + faster; sufficient here
-                            },
-                        },
+                        {"type": "text", "text": f"What is {self._cfg.pet_name} doing?"},
+                        {"type": "image_url", "image_url": {
+                            "url": f"data:image/jpeg;base64,{b64_image}",
+                            "detail": "low",
+                        }},
                     ]},
                 ],
             )
@@ -163,25 +201,33 @@ class PetNarratorThread(threading.Thread):
             log.warning(f"OpenAI call failed: {e}")
             return None
 
+    def _get_narration(self, frame, b64_image: str) -> str | None:
+        if self._backend == "gemini":
+            return self._narrate_gemini(frame)
+        return self._narrate_openai(b64_image)
+
     # ------------------------------------------------------------------
     # Main loop
     # ------------------------------------------------------------------
 
     def run(self):
-        log.info(f"narrator thread started (interval={self._cfg.narrator_interval}s, tts={self._tts_engine})")
+        log.info(
+            f"narrator thread started "
+            f"(backend={self._backend}, interval={self._cfg.narrator_interval}s, tts={self._tts_engine})"
+        )
         # Brief warm-up — let camera exposure settle and TTS initialise
         self._stop_event.wait(5.0)
 
         while not self._stop_event.is_set():
             if self._monitor.current_detection is not None:
-                # Small delay after detection to let motion settle (avoids blurry frames)
+                # Small delay to let motion settle (avoids blurry frames)
                 self._stop_event.wait(2.0)
                 if self._stop_event.is_set():
                     break
 
-                b64 = self._capture_frame_b64()
-                if b64:
-                    narration = self._get_narration(b64)
+                frame, b64 = self._capture_frame()
+                if frame is not None:
+                    narration = self._get_narration(frame, b64)
                     if narration:
                         log.info(f"[NARRATOR] {narration}")
                         with audio_lock:

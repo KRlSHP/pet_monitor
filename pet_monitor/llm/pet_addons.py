@@ -40,23 +40,35 @@ def start_pet_addons(
     """
     cfg = monitor.config.llm
 
-    # Resolve API key: argument > env var > secret.py > config file
-    secret_key = ""
+    # Resolve API keys: argument > env var > secret.py > config file
+    secret_openai = ""
+    secret_gemini = ""
     try:
         import secret
-        secret_key = getattr(secret, "OPENAI_API_KEY", "")
+        secret_openai = getattr(secret, "OPENAI_API_KEY", "")
+        secret_gemini = getattr(secret, "GEMINI_API_KEY", "")
     except ImportError:
         pass
 
-    resolved_key = (
+    resolved_openai = (
         api_key
         or os.environ.get("OPENAI_API_KEY", "")
-        or secret_key
+        or secret_openai
         or cfg.openai_api_key
+    )
+    resolved_gemini = (
+        os.environ.get("GEMINI_API_KEY", "")
+        or secret_gemini
+        or cfg.gemini_api_key
     )
 
     audio = ReactiveAudioThread(monitor=monitor, config=cfg)
-    narrator = PetNarratorThread(monitor=monitor, config=cfg, api_key=resolved_key)
+    narrator = PetNarratorThread(
+        monitor=monitor,
+        config=cfg,
+        api_key=resolved_openai,
+        gemini_api_key=resolved_gemini,
+    )
 
     audio.start()
     narrator.start()

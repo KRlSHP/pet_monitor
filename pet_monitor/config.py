@@ -25,7 +25,7 @@ class DriveConfig:
     steering_limit: int = 45         # max servo deflection degrees
     lost_target_timeout: float = 2.0 # seconds before entering search mode
     ramp_step: int = 5               # speed increment per tick for smooth accel
-    search_speed: int = 20           # drive speed while circling during search
+    search_speed: int = 5           # drive speed while circling during search
     pan_limit: int = 60              # max camera pan degrees left/right
     tilt_limit: int = 30             # max camera tilt degrees up/down
     center_threshold: float = 0.2    # normalised horizontal error (-1..1) below which robot may drive
@@ -79,11 +79,13 @@ class TrackerConfig:
 @dataclass
 class LLMConfig:
     pet_name: str = "Buddy"                  # spoken name used in narration + sound triggers
-    narrator_interval: int = 30              # seconds between GPT-4o vision narration calls
+    narrator_interval: int = 30              # seconds between vision narration calls
+    narrator_backend: str = "gemini"         # "gemini" (free tier) or "openai"
     openai_api_key: str = ""                 # fallback if OPENAI_API_KEY env var not set
+    gemini_api_key: str = ""                 # fallback if GEMINI_API_KEY env var not set
     tts_model: str = "en_US-amy-low"         # Piper voice model
     proximity_threshold_cm: float = 25.0    # ultrasonic distance that triggers excited sound
-    sustained_reward_s: float = 3.0        # seconds in-frame before treat sound plays
+    sustained_reward_s: float = 3.0         # seconds in-frame before treat sound plays
     squeak_interval_s: float = 180.0        # seconds between random toy-squeak sounds
     sounds_dir: str = "sounds"              # path to WAV clips folder (relative to cwd)
 

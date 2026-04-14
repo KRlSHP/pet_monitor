@@ -76,6 +76,18 @@ class TrackerConfig:
 
 
 @dataclass
+class LLMConfig:
+    pet_name: str = "Buddy"                  # spoken name used in narration + sound triggers
+    narrator_interval: int = 30              # seconds between GPT-4o vision narration calls
+    openai_api_key: str = ""                 # fallback if OPENAI_API_KEY env var not set
+    tts_model: str = "en_US-amy-low"         # Piper voice model
+    proximity_threshold_cm: float = 25.0    # ultrasonic distance that triggers excited sound
+    sustained_reward_s: float = 10.0        # seconds in-frame before treat sound plays
+    squeak_interval_s: float = 180.0        # seconds between random toy-squeak sounds
+    sounds_dir: str = "sounds"              # path to WAV clips folder (relative to cwd)
+
+
+@dataclass
 class Config:
     camera: CameraConfig = field(default_factory=CameraConfig)
     drive: DriveConfig = field(default_factory=DriveConfig)
@@ -83,6 +95,7 @@ class Config:
     toy: ToyConfig = field(default_factory=ToyConfig)
     stream: StreamConfig = field(default_factory=StreamConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
+    llm: LLMConfig = field(default_factory=LLMConfig)
 
     @classmethod
     def load(cls, path: str | Path = "config.json") -> Config:

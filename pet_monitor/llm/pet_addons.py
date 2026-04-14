@@ -1,0 +1,74 @@
+"""Single entry point for the LLM + audio addon features.
+
+Usage in main.py (after PetMonitor is constructed, before monitor.run()):
+
+    from pet_monitor.llm.pet_addons import start_pet_addons, stop_pet_addons
+
+    audio_t, narrator_t = start_pet_addons(monitor, api_key=api_key)
+    try:
+        monitor.run()           # blocks until Ctrl-C
+    finally:
+        stop_pet_addons(audio_t, narrator_t)
+        monitor.shutdown()
+"""
+
+from __future__ import annotations
+
+import os
+
+from .reactive_audio import ReactiveAudioThread
+from .pet_narrator import PetNarratorThread
+from ..utils.logger import get_logger
+
+log = get_logger("pet_addons")
+
+
+def start_pet_addons(
+    monitor,
+    api_key: str = "",
+) -> tuple[ReactiveAudioThread, PetNarratorThread]:
+    """Start both addon threads and return them for later cleanup.
+
+    Parameters
+    ----------
+    monitor : PetMonitor
+        The running PetMonitor instance (must be fully constructed).
+    api_key : str
+        OpenAI API key. If empty, falls back to the OPENAI_API_KEY env var,
+        then to monitor.config.llm.openai_api_key. Narrator still runs but
+        will only print narration (no GPT call) if no key is found.
+    """
+    cfg = monitor.config.llm
+
+    # Resolve API key: argument > env var > config file
+    resolved_key = (
+        api_key
+        or os.environ.get("OPENAI_API_KEY", "")
+        or cfg.openai_api_key
+    )
+
+    audio = ReactiveAudioThread(monitor=monitor, config=cfg)
+    narrator = PetNarratorThread(monitor=monitor, config=cfg, api_key=resolved_key)
+
+    audio.start()
+    narrator.start()
+
+    log.info(
+        f"pet addons started — pet='{cfg.pet_name}', "
+        f"narrator_interval={cfg.narrator_interval}s, "
+        f"sounds_dir='{cfg.sounds_dir}'"
+    )
+    return audio, narrator
+
+
+def stop_pet_addons(
+    audio_thread: ReactiveAudioThread,
+    narrator_thread: PetNarratorThread,
+    timeout: float = 3.0,
+) -> None:
+    """Signal both threads to stop and wait for them to exit."""
+    audio_thread.stop()
+    narrator_thread.stop()
+    audio_thread.join(timeout=timeout)
+    narrator_thread.join(timeout=timeout)
+    log.info("pet addons stopped")

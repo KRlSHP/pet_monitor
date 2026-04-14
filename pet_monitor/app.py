@@ -36,6 +36,7 @@ class PetMonitor:
         self._frame_lock = threading.Lock()
         self._running = False
         self._fps = 0.0
+        self.current_detection = None  # read-only for addon threads; set each vision tick
 
     def run(self):
         self._running = True
@@ -66,6 +67,7 @@ class PetMonitor:
                         self._latest_frame = annotated
                 else:
                     detection = self.tracker.detect(frame)
+                    self.current_detection = detection  # expose for addon threads
 
                     # Obstacle avoidance takes priority
                     if self.avoider.obstacle_ahead():

@@ -35,7 +35,7 @@ class ObstacleConfig:
     stop_distance_cm: float = 20.0   # PLACEHOLDER — calibrate with ruler
     slow_distance_cm: float = 40.0   # PLACEHOLDER
     reverse_speed: int = 25
-    reverse_duration: float = 0.4
+    reverse_duration: float = 0.7
     turn_speed: int = 20
     turn_duration: float = 0.5
     scan_interval: float = 0.05

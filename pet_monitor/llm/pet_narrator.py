@@ -130,7 +130,7 @@ class PetNarratorThread(threading.Thread):
         try:
             import google.generativeai as genai
             genai.configure(api_key=key)
-            self._gemini_model = genai.GenerativeModel("gemini-1.5-flash")
+            self._gemini_model = genai.GenerativeModel("gemini-2.5-flash")
             log.info("Gemini 1.5 Flash client initialised")
         except Exception as e:
             log.warning(f"google-generativeai unavailable: {e}")

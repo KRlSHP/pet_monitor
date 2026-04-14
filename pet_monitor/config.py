@@ -27,6 +27,7 @@ class DriveConfig:
     ramp_step: int = 5               # speed increment per tick for smooth accel
     pan_limit: int = 60              # max camera pan degrees left/right
     tilt_limit: int = 30             # max camera tilt degrees up/down
+    center_threshold: float = 0.2    # normalised horizontal error (-1..1) below which robot may drive
 
 
 @dataclass

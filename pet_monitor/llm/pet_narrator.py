@@ -41,15 +41,16 @@ def _build_tts(model: str):
     except Exception as e:
         log.warning(f"Piper unavailable ({e}); trying robot_hat.TTS")
 
-    # --- robot_hat espeak (offline, robotic, always present) ---
+    # --- Direct espeak subprocess (available on all Pi OS installs) ---
     try:
-        from robot_hat import TTS
-        tts = TTS()
-        tts.lang("en-US")
-        log.info("TTS engine: robot_hat.TTS (espeak)")
-        return tts.say, "espeak"
+        import subprocess
+        subprocess.run(["espeak", "--version"], capture_output=True, check=True)
+        log.info("TTS engine: espeak (subprocess)")
+        def _espeak(text: str):
+            subprocess.run(["espeak", "-v", "en", text], check=False)
+        return _espeak, "espeak"
     except Exception as e:
-        log.warning(f"robot_hat.TTS unavailable ({e}); TTS disabled (print-only)")
+        log.warning(f"espeak unavailable ({e}); TTS disabled (print-only)")
 
     return lambda text: log.info(f"[NARRATOR] {text}"), "print"
 

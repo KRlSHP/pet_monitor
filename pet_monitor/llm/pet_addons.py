@@ -40,10 +40,18 @@ def start_pet_addons(
     """
     cfg = monitor.config.llm
 
-    # Resolve API key: argument > env var > config file
+    # Resolve API key: argument > env var > secret.py > config file
+    secret_key = ""
+    try:
+        import secret
+        secret_key = getattr(secret, "OPENAI_API_KEY", "")
+    except ImportError:
+        pass
+
     resolved_key = (
         api_key
         or os.environ.get("OPENAI_API_KEY", "")
+        or secret_key
         or cfg.openai_api_key
     )
 

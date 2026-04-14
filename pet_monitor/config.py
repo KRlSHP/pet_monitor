@@ -33,7 +33,7 @@ class DriveConfig:
 
 @dataclass
 class ObstacleConfig:
-    stop_distance_cm: float = 20.0   # PLACEHOLDER — calibrate with ruler
+    stop_distance_cm: float = 10.0   # PLACEHOLDER — calibrate with ruler
     slow_distance_cm: float = 40.0   # PLACEHOLDER
     reverse_speed: int = 25
     reverse_duration: float = 0.7

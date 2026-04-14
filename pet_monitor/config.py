@@ -25,7 +25,7 @@ class DriveConfig:
     steering_limit: int = 45         # max servo deflection degrees
     lost_target_timeout: float = 2.0 # seconds before entering search mode
     ramp_step: int = 5               # speed increment per tick for smooth accel
-    search_speed: int = 5           # drive speed while circling during search
+    search_speed: int = 20           # drive speed while circling during search
     pan_limit: int = 60              # max camera pan degrees left/right
     tilt_limit: int = 30             # max camera tilt degrees up/down
     center_threshold: float = 0.2    # normalised horizontal error (-1..1) below which robot may drive

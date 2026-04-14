@@ -132,5 +132,5 @@ class Follower:
         self._pan_angle = self._search_angle  # stay in sync with physical camera
 
         # Drive in a circle while the camera pans independently
-        #self._current_speed = self._ramp(self._current_speed, self.config.search_speed)
-        #self.robot.drive(self._current_speed, self.config.steering_limit)
+        self._current_speed = self._ramp(self._current_speed, self.config.search_speed)
+        self.robot.drive(self._current_speed, self.config.steering_limit)

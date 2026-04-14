@@ -22,7 +22,7 @@ class DriveConfig:
     max_speed: int = 40              # PLACEHOLDER — 0-100, tune on your surface
     min_speed: int = 15              # below this the motors stall
     turn_gain: float = 1.3           # PLACEHOLDER — pixel-offset → steering multiplier
-    steering_limit: int = 30         # max servo deflection degrees
+    steering_limit: int = 45         # max servo deflection degrees
     lost_target_timeout: float = 2.0 # seconds before entering search mode
     ramp_step: int = 5               # speed increment per tick for smooth accel
     pan_limit: int = 60              # max camera pan degrees left/right

@@ -5,3 +5,4 @@ venv/
 *.log
 .vscode/
 .idea/
+secret.py

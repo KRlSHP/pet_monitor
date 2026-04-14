@@ -64,8 +64,8 @@ class TrackerConfig:
 
     # --- color mode ---
     # PLACEHOLDER — run scripts/tune_hsv.py to find values for your pet's collar
-    hsv_lower: tuple = (0, 100, 0)
-    hsv_upper: tuple = (180, 255, 255)
+    hsv_lower: tuple = (0, 100, 50)
+    hsv_upper: tuple = (10, 255, 255)
     min_area: int = 1500
 
     # --- dnn mode ---

@@ -26,6 +26,7 @@ log = get_logger("pet_addons")
 def start_pet_addons(
     monitor,
     api_key: str = "",
+    stream_server=None,
 ) -> tuple[ReactiveAudioThread, PetNarratorThread]:
     """Start both addon threads and return them for later cleanup.
 
@@ -37,6 +38,9 @@ def start_pet_addons(
         OpenAI API key. If empty, falls back to the OPENAI_API_KEY env var,
         then to monitor.config.llm.openai_api_key. Narrator still runs but
         will only print narration (no GPT call) if no key is found.
+    stream_server : StreamServer | None
+        If provided, narrator text is pushed to the web UI via
+        stream_server.push_narration(text).
     """
     cfg = monitor.config.llm
 
@@ -62,12 +66,15 @@ def start_pet_addons(
         or cfg.gemini_api_key
     )
 
+    on_narration = stream_server.push_narration if stream_server else None
+
     audio = ReactiveAudioThread(monitor=monitor, config=cfg)
     narrator = PetNarratorThread(
         monitor=monitor,
         config=cfg,
         api_key=resolved_openai,
         gemini_api_key=resolved_gemini,
+        on_narration=on_narration,
     )
 
     audio.start()

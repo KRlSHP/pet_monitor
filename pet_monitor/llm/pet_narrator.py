@@ -89,7 +89,8 @@ def _build_tts(model: str):
 # ------------------------------------------------------------------
 
 class PetNarratorThread(threading.Thread):
-    def __init__(self, monitor, config, api_key: str = "", gemini_api_key: str = ""):
+    def __init__(self, monitor, config, api_key: str = "", gemini_api_key: str = "",
+                 on_narration=None):
         """
         Parameters
         ----------
@@ -101,11 +102,15 @@ class PetNarratorThread(threading.Thread):
             OpenAI API key (used when narrator_backend="openai").
         gemini_api_key : str
             Google Gemini API key (used when narrator_backend="gemini").
+        on_narration : callable(str) | None
+            Optional callback invoked with the narration text after each
+            successful LLM call (e.g. to push text to the web UI).
         """
         super().__init__(daemon=True, name="PetNarratorThread")
         self._monitor = monitor
         self._cfg = config
         self._stop_event = threading.Event()
+        self._on_narration = on_narration
 
         self._speak, self._tts_engine = _build_tts(config.tts_model)
 
@@ -229,6 +234,8 @@ class PetNarratorThread(threading.Thread):
                     narration = self._get_narration(frame, b64)
                     if narration:
                         log.info(f"[NARRATOR] {narration}")
+                        if self._on_narration:
+                            self._on_narration(narration)
                         # Piper uses its own audio pipeline; espeak→aplay is a
                         # subprocess — neither conflicts with robot_hat.Music at
                         # the ALSA level, so no lock needed here.

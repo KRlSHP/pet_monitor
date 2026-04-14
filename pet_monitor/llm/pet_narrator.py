@@ -29,6 +29,19 @@ NARRATOR_PROMPT = (
 )
 
 
+def _get_alsa_device() -> str:
+    """Read defaults.pcm.card from /etc/asound.conf, return plughw:<card>,0."""
+    try:
+        text = open("/etc/asound.conf").read()
+        for line in text.splitlines():
+            if "defaults.pcm.card" in line:
+                card = line.split()[-1]
+                return f"plughw:{card},0"
+    except Exception:
+        pass
+    return "plughw:0,0"
+
+
 def _build_tts(model: str):
     """Return (speak_fn, engine_name). Falls back through Piper → espeak → print."""
     # --- Piper (offline, neural, best quality) ---
@@ -41,13 +54,24 @@ def _build_tts(model: str):
     except Exception as e:
         log.warning(f"Piper unavailable ({e}); trying robot_hat.TTS")
 
-    # --- Direct espeak subprocess (available on all Pi OS installs) ---
+    # --- Direct espeak → aplay pipe (bypasses PipeWire/PulseAudio routing) ---
     try:
         import subprocess
         subprocess.run(["espeak", "--version"], capture_output=True, check=True)
-        log.info("TTS engine: espeak (subprocess)")
+        # Discover the default ALSA card from /etc/asound.conf if present,
+        # otherwise fall back to plughw:0,0
+        alsa_device = _get_alsa_device()
+        log.info(f"TTS engine: espeak→aplay (device={alsa_device})")
         def _espeak(text: str):
-            subprocess.run(["espeak", "-v", "en", text], check=False)
+            raw = subprocess.run(
+                ["espeak", "-v", "en", "--stdout", text],
+                capture_output=True,
+            )
+            subprocess.run(
+                ["aplay", "-D", alsa_device],
+                input=raw.stdout,
+                capture_output=True,
+            )
         return _espeak, "espeak"
     except Exception as e:
         log.warning(f"espeak unavailable ({e}); TTS disabled (print-only)")

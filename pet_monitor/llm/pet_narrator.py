@@ -20,7 +20,6 @@ import time
 import cv2
 
 from ..utils.logger import get_logger
-from . import audio_lock
 
 log = get_logger("pet_narrator")
 
@@ -230,8 +229,10 @@ class PetNarratorThread(threading.Thread):
                     narration = self._get_narration(frame, b64)
                     if narration:
                         log.info(f"[NARRATOR] {narration}")
-                        with audio_lock:
-                            self._speak(narration)
+                        # Piper uses its own audio pipeline; espeak→aplay is a
+                        # subprocess — neither conflicts with robot_hat.Music at
+                        # the ALSA level, so no lock needed here.
+                        self._speak(narration)
 
             # Wait for the next narration interval (interruptible)
             self._stop_event.wait(self._cfg.narrator_interval)

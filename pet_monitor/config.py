@@ -69,7 +69,7 @@ class StreamConfig:
 
 @dataclass
 class TrackerConfig:
-    mode: str = "dnn"  # "color" or "dnn"
+    mode: str = "color"  # "color" or "dnn"
 
     # --- color mode ---
     # PLACEHOLDER — run scripts/tune_hsv.py to find values for your pet's collar

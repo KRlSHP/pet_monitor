@@ -82,7 +82,15 @@ class Follower:
             if abs(error) < enter_thresh:
                 self._centered = True
 
-        if not self._centered:
+        # If the pan servo is saturated in the direction of the error, the
+        # camera cannot aim further — let the robot body turn instead of
+        # waiting forever for a centering that will never happen.
+        pan_saturated = (
+            abs(self._pan_angle) >= self.config.pan_limit - 1e-3
+            and error * self._pan_angle > 0
+        )
+
+        if not self._centered and not pan_saturated:
             target_speed = 0
             steering_target = 0.0
 
@@ -157,8 +165,12 @@ class Follower:
         pan_step = 2    # degrees per tick
 
         self._search_angle += pan_step * self._search_dir
-        if abs(self._search_angle) >= self.config.pan_limit:
-            self._search_dir *= -1
+        if self._search_angle >= self.config.pan_limit:
+            self._search_angle = self.config.pan_limit
+            self._search_dir = -1
+        elif self._search_angle <= -self.config.pan_limit:
+            self._search_angle = -self.config.pan_limit
+            self._search_dir = 1
 
         self.robot.set_cam_pan(self._search_angle)
         self._pan_angle = self._search_angle  # stay in sync with physical camera

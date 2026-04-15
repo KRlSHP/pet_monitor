@@ -70,7 +70,7 @@ class PetMonitor:
                     self.current_detection = detection  # expose for addon threads
 
                     # Obstacle avoidance takes priority
-                    if False and self.avoider.obstacle_ahead():  # TEMP: disabled
+                    if self.avoider.obstacle_ahead():  # TEMP: disabled
                         self.avoider.react()
                         self.toy.set_engaged(False)
                     elif detection is not None:

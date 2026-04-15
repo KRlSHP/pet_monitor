@@ -74,8 +74,8 @@ class TrackerConfig:
     min_area: int = 1500
 
     # --- dnn mode ---
-    model_path: str = "pet_monitor/models/tinyyolov2-7.onnx"  # PLACEHOLDER — supply your own model
-    confidence: float = 0.5
+    model_path: str = "pet_monitor/models/yolov8n.onnx"  # export from ultralytics with imgsz=320
+    confidence: float = 0.35  # YOLOv8 scores are class-only; 0.35 is a sensible default
     target_class: str = "cat"
 
 

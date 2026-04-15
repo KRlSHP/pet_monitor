@@ -13,14 +13,22 @@ from ..utils.logger import get_logger
 
 log = get_logger("tracker")
 
-
-def _sigmoid(x: float) -> float:
-    return 1.0 / (1.0 + np.exp(-x))
-
-
-def _softmax(x: np.ndarray) -> np.ndarray:
-    e = np.exp(x - np.max(x))
-    return e / e.sum()
+# COCO class index for "cat". See https://github.com/ultralytics/ultralytics
+COCO_CLASSES = [
+    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train",
+    "truck", "boat", "traffic light", "fire hydrant", "stop sign",
+    "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+    "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag",
+    "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball", "kite",
+    "baseball bat", "baseball glove", "skateboard", "surfboard",
+    "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon",
+    "bowl", "banana", "apple", "sandwich", "orange", "broccoli", "carrot",
+    "hot dog", "pizza", "donut", "cake", "chair", "couch", "potted plant",
+    "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote",
+    "keyboard", "cell phone", "microwave", "oven", "toaster", "sink",
+    "refrigerator", "book", "clock", "vase", "scissors", "teddy bear",
+    "hair drier", "toothbrush",
+]
 
 
 @dataclass
@@ -107,11 +115,10 @@ class Tracker:
         return Detection(x, y, w, h)
 
     # ------------------------------------------------------------------
-    # DNN detection (TinyYOLOv2 ONNX)
+    # DNN detection (YOLOv8n ONNX)
     # ------------------------------------------------------------------
 
-    # Anchor priors from the ONNX Model Zoo TinyYOLOv2 spec (grid units)
-    _ANCHORS = [1.08, 1.19, 3.42, 4.41, 6.63, 11.38, 9.42, 5.11, 16.62, 10.52]
+    _INPUT_SIZE = 320  # square input; 320 is the speed/accuracy sweet spot on Pi
 
     def _load_dnn(self):
         model_path = Path(self.config.model_path)
@@ -124,63 +131,89 @@ class Tracker:
         self._net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
         self._net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
 
-        # PASCAL VOC class names (20 classes) — cat is index 7
-        self._class_names = [
-            "aeroplane", "bicycle", "bird", "boat", "bottle",
-            "bus", "car", "cat", "chair", "cow", "diningtable",
-            "dog", "horse", "motorbike", "person", "pottedplant",
-            "sheep", "sofa", "train", "tvmonitor",
-        ]
-        log.info(f"loaded TinyYOLOv2 model from {model_path}")
+        self._class_names = COCO_CLASSES
+        try:
+            self._target_class_id = COCO_CLASSES.index(self.config.target_class)
+        except ValueError:
+            log.warning(
+                f"target_class '{self.config.target_class}' not in COCO; "
+                "defaulting to 'cat'"
+            )
+            self._target_class_id = COCO_CLASSES.index("cat")
+
+        log.info(f"loaded YOLOv8 model from {model_path} (target='{self.config.target_class}')")
 
     def _detect_dnn(self, frame: np.ndarray) -> Detection | None:
-        h, w = frame.shape[:2]
+        img_h, img_w = frame.shape[:2]
+        size = self._INPUT_SIZE
+
+        # Letterbox: preserve aspect ratio, pad to square
+        scale = min(size / img_w, size / img_h)
+        new_w, new_h = int(round(img_w * scale)), int(round(img_h * scale))
+        resized = cv2.resize(frame, (new_w, new_h))
+        pad_x = (size - new_w) // 2
+        pad_y = (size - new_h) // 2
+        padded = np.full((size, size, 3), 114, dtype=np.uint8)
+        padded[pad_y:pad_y + new_h, pad_x:pad_x + new_w] = resized
 
         blob = cv2.dnn.blobFromImage(
-            frame, 1 / 255.0, (416, 416),
+            padded, 1 / 255.0, (size, size),
             swapRB=True, crop=False,
         )
         self._net.setInput(blob)
-        output = self._net.forward()  # (1, 125, grid_h, grid_w)
+        output = self._net.forward()  # YOLOv8: (1, 84, N) — 4 box + 80 class scores
 
-        num_anchors = 5
-        num_classes = len(self._class_names)
-        _, _, grid_h, grid_w = output.shape
+        # → (N, 84)
+        preds = output[0].T
+        box_xywh = preds[:, :4]                         # cx, cy, w, h in input px
+        class_scores = preds[:, 4:]                     # (N, 80), already sigmoided
+        cls_id_target = self._target_class_id
 
-        # Reshape to (num_anchors, grid_h, grid_w, 5+num_classes)
-        out = output[0].reshape(num_anchors, 5 + num_classes, grid_h, grid_w)
-        out = out.transpose(0, 2, 3, 1)
+        # Filter to target class above confidence threshold
+        target_scores = class_scores[:, cls_id_target]
+        mask = target_scores >= self.config.confidence
+        if not np.any(mask):
+            return None
 
-        best_det = None
-        best_conf = self.config.confidence
+        box_xywh = box_xywh[mask]
+        scores = target_scores[mask]
 
-        for a in range(num_anchors):
-            for gy in range(grid_h):
-                for gx in range(grid_w):
-                    pred = out[a, gy, gx]
+        # Convert xywh → xyxy (still in padded-input coordinates)
+        x1 = box_xywh[:, 0] - box_xywh[:, 2] / 2
+        y1 = box_xywh[:, 1] - box_xywh[:, 3] / 2
+        x2 = box_xywh[:, 0] + box_xywh[:, 2] / 2
+        y2 = box_xywh[:, 1] + box_xywh[:, 3] / 2
+        boxes_xyxy = np.stack([x1, y1, x2, y2], axis=1)
 
-                    objectness = _sigmoid(pred[4])
-                    class_probs = _softmax(pred[5:])
-                    class_id = int(np.argmax(class_probs))
-                    conf = objectness * float(class_probs[class_id])
+        # NMS expects (x, y, w, h) in int
+        nms_boxes = np.stack(
+            [x1, y1, box_xywh[:, 2], box_xywh[:, 3]], axis=1
+        ).tolist()
+        keep = cv2.dnn.NMSBoxes(
+            nms_boxes, scores.tolist(),
+            score_threshold=float(self.config.confidence),
+            nms_threshold=0.45,
+        )
+        if len(keep) == 0:
+            return None
 
-                    if conf < best_conf:
-                        continue
-                    if self._class_names[class_id] != self.config.target_class:
-                        continue
+        keep_idx = np.array(keep).flatten()
+        best_i = keep_idx[int(np.argmax(scores[keep_idx]))]
+        bx1, by1, bx2, by2 = boxes_xyxy[best_i]
 
-                    # Decode box to frame pixel coordinates
-                    cx = (_sigmoid(pred[0]) + gx) / grid_w
-                    cy = (_sigmoid(pred[1]) + gy) / grid_h
-                    bw = self._ANCHORS[2 * a] * np.exp(pred[2]) / grid_w
-                    bh = self._ANCHORS[2 * a + 1] * np.exp(pred[3]) / grid_h
+        # Undo letterbox: padded-input px → original frame px
+        bx1 = (bx1 - pad_x) / scale
+        by1 = (by1 - pad_y) / scale
+        bx2 = (bx2 - pad_x) / scale
+        by2 = (by2 - pad_y) / scale
 
-                    x1 = int((cx - bw / 2) * w)
-                    y1 = int((cy - bh / 2) * h)
-                    bw_px = int(bw * w)
-                    bh_px = int(bh * h)
+        # Clamp to frame
+        bx1 = max(0, min(img_w - 1, bx1))
+        by1 = max(0, min(img_h - 1, by1))
+        bx2 = max(0, min(img_w - 1, bx2))
+        by2 = max(0, min(img_h - 1, by2))
 
-                    best_det = Detection(x1, y1, bw_px, bh_px)
-                    best_conf = conf
-
-        return best_det
+        return Detection(
+            int(bx1), int(by1),
+            int(bx2 - bx1), int(by2 - by1),
+        )

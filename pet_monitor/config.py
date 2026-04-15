@@ -35,6 +35,7 @@ class DriveConfig:
 class ObstacleConfig:
     stop_distance_cm: float = 20.0   # PLACEHOLDER — calibrate with ruler
     slow_distance_cm: float = 40.0   # PLACEHOLDER
+    rearm_distance_cm: float = 50.0  # must read beyond this after a maneuver before re-triggering
     reverse_speed: int = 25
     reverse_duration: float = 2.5
     turn_speed: int = 20
@@ -44,6 +45,9 @@ class ObstacleConfig:
     scan_speed: int = 12            # forward speed during left/right scan rotations
     scan_duration: float = 0.35     # seconds per scan leg (SCAN_R uses 2x to cross centre)
     arc_timeout: float = 4.0        # give up arc and return to CLEAR after this many seconds
+    arc_steer: int = 35             # steering deflection used during scan/arc
+    settle_duration: float = 0.25   # pause between SCAN_L and SCAN_R to let the servo slew
+    arc_clear_samples: int = 3      # consecutive clear ultrasonic reads required to exit ARC
 
 
 @dataclass

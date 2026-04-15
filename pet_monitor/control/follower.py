@@ -22,7 +22,10 @@ class Follower:
 
         self._last_seen = 0.0
         self._prev_error = 0.0
+        self._filt_error = 0.0
         self._current_speed = 0
+        self._current_steering = 0.0
+        self._centered = False
         self._search_angle = 0.0
         self._search_dir = 1
         self._state = "idle"  # idle | following | searching
@@ -38,15 +41,24 @@ class Follower:
         h, w = frame_shape[:2]
 
         # --- PD steering on horizontal offset ---
-        error = (detection.cx - w // 2) / (w / 2)  # normalised -1..+1
+        raw_error = (detection.cx - w // 2) / (w / 2)  # normalised -1..+1
+
+        # Deadband — ignore small noise around centre
+        if abs(raw_error) < 0.05:
+            raw_error = 0.0
+
+        # Low-pass filter the error to suppress per-frame detection jitter
+        self._filt_error = 0.6 * self._filt_error + 0.4 * raw_error
+        error = self._filt_error
+
         derivative = error - self._prev_error
         self._prev_error = error
 
         kp = self.config.turn_gain
-        kd = kp * 0.3  # PLACEHOLDER — tune derivative gain
+        kd = kp * 0.1  # reduced — derivative on noisy pixel error amplifies jitter
         steering_raw = (kp * error + kd * derivative) * self.config.steering_limit
-        steering = max(-self.config.steering_limit,
-                       min(self.config.steering_limit, steering_raw))
+        steering_target = max(-self.config.steering_limit,
+                              min(self.config.steering_limit, steering_raw))
 
         # --- Speed based on target proximity ---
         target_fraction = detection.area / float(w * h)
@@ -59,15 +71,26 @@ class Follower:
         else:
             target_speed = self.config.max_speed
 
-        # Don't move until the object is centred — camera pan centres it first
-        if abs(error) > self.config.center_threshold:
+        # Hysteresis on the centering gate — avoids flipping between drive/stop
+        # when |error| hovers around the threshold.
+        enter_thresh = self.config.center_threshold
+        exit_thresh = self.config.center_threshold * 1.5
+        if self._centered:
+            if abs(error) > exit_thresh:
+                self._centered = False
+        else:
+            if abs(error) < enter_thresh:
+                self._centered = True
+
+        if not self._centered:
             target_speed = 0
-            steering = 0
+            steering_target = 0.0
 
-        # Ramp speed smoothly
+        # Ramp speed and steering smoothly
         self._current_speed = self._ramp(self._current_speed, target_speed)
+        self._current_steering = self._ramp_steering(self._current_steering, steering_target)
 
-        self.robot.drive(self._current_speed, steering)
+        self.robot.drive(self._current_speed, self._current_steering)
         self._last_seen = time.time()
         self._state = "following"
 
@@ -113,6 +136,15 @@ class Follower:
 
     def _ramp(self, current: int, target: int) -> int:
         step = self.config.ramp_step
+        if current < target:
+            return min(current + step, target)
+        elif current > target:
+            return max(current - step, target)
+        return current
+
+    def _ramp_steering(self, current: float, target: float) -> float:
+        # Max steering change per tick — keeps the servo from snapping on noise.
+        step = max(2.0, self.config.steering_limit * 0.15)
         if current < target:
             return min(current + step, target)
         elif current > target:

@@ -86,7 +86,7 @@ class TrackerConfig:
 @dataclass
 class LLMConfig:
     pet_name: str = "Buddy"                  # spoken name used in narration + sound triggers
-    narrator_interval: int = 35              # seconds between vision narration calls (keep < 12s/req for 5 RPM free tier)
+    narrator_interval: int = 10              # seconds between vision narration calls (Gemma 3 12B: 30 RPM free tier)
     narrator_backend: str = "gemini"         # "gemini" (free tier) or "openai"
     openai_api_key: str = ""                 # fallback if OPENAI_API_KEY env var not set
     gemini_api_key: str = ""                 # fallback if GEMINI_API_KEY env var not set

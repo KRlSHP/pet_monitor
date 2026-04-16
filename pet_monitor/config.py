@@ -29,6 +29,8 @@ class DriveConfig:
     pan_limit: int = 60              # max camera pan degrees left/right
     tilt_limit: int = 30             # max camera tilt degrees up/down
     center_threshold: float = 0.2    # normalised horizontal error (-1..1) below which robot may drive
+    search_surge_timeout: float = 30.0  # seconds in search before driving forward briefly
+    surge_duration: float = 5.0         # seconds to drive straight during a surge
 
 
 @dataclass

@@ -28,9 +28,11 @@ class Follower:
         self._centered = False
         self._search_angle = 0.0
         self._search_dir = 1
-        self._state = "idle"  # idle | following | searching
+        self._state = "idle"  # idle | following | searching | surging
         self._pan_angle = 0.0
         self._tilt_angle = 0.0
+        self._search_started = 0.0
+        self._surge_started = 0.0
 
     # ------------------------------------------------------------------
     # Public API
@@ -101,6 +103,7 @@ class Follower:
         self.robot.drive(self._current_speed, self._current_steering)
         self._last_seen = time.time()
         self._state = "following"
+        self._search_started = 0.0  # reset so next search gets a fresh window
 
         # Pan to keep the detection centred — larger step when far off-centre
         # so the camera visibly chases the object before the robot drives
@@ -121,17 +124,41 @@ class Follower:
 
     def idle(self):
         """Called each tick when no detection is present."""
-        elapsed = time.time() - self._last_seen if self._last_seen else float("inf")
-        
+        now = time.time()
+        elapsed = now - self._last_seen if self._last_seen else float("inf")
+
         if elapsed < self.config.lost_target_timeout:
             # Brief loss — coast to a stop, don't search yet
-            self.robot.set_cam_tilt(0.0) # reset tilt when target lost
+            self.robot.set_cam_tilt(0.0)
             self._current_speed = self._ramp(self._current_speed, 0)
             self.robot.drive(self._current_speed, 0)
             self._state = "idle"
+            self._search_started = 0.0  # reset timer while target is still recent
             return
 
-        # Sustained loss — enter camera-pan search with circular drive
+        # --- Surge: after search_surge_timeout seconds, drive straight for surge_duration ---
+        if self._state == "surging":
+            if now - self._surge_started >= self.config.surge_duration:
+                # Surge complete — back to search with a fresh timer
+                self._search_started = now
+                self._search()
+            else:
+                self._current_speed = self._ramp(self._current_speed, self.config.search_speed)
+                self.robot.drive(self._current_speed, 0)
+            return
+
+        # Start the search timer on the first tick of sustained loss
+        if self._search_started == 0.0:
+            self._search_started = now
+
+        if now - self._search_started >= self.config.search_surge_timeout:
+            self._state = "surging"
+            self._surge_started = now
+            self._current_speed = self._ramp(self._current_speed, self.config.search_speed)
+            self.robot.drive(self._current_speed, 0)
+            return
+
+        # Sustained loss — camera-pan search with circular drive
         self._search()
 
     @property
